@@ -150,6 +150,13 @@ code { font-family: var(--mono); font-size: 13px; }
 .res-controles { display: grid; gap: 10px; }
 .res-controles:empty { display: none; }
 .res-extra { display: flex; flex-wrap: wrap; gap: 8px; }
+.tam-linha { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tam-linha input[type="range"] { flex: 1; min-width: 0; margin: 0; height: 28px; accent-color: var(--btn-bg); cursor: pointer; }
+.tam-linha input[type="range"]:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.tam-linha output { font-family: var(--mono); font-size: 12px; color: var(--muted); min-width: 4.5ch; text-align: right; }
+.icon-btn.tam-btn { color: var(--fg); }
+.icon-btn.tam-btn:hover { color: var(--fg); border-color: var(--btn-bg); }
+.icon-btn.tam-btn:disabled { opacity: .4; cursor: default; border-color: var(--line); }
 .tipo .seg-lg label { font-size: 13px; padding: 8px 14px; }
 .res-note.warn { color: var(--warn); }
 
@@ -289,7 +296,7 @@ img { max-width: 100%; }
       <dt>Vários logos</dt>
       <dd>Até 30 por vez. Cada logo gera uma foto 640 × 640; “Baixar todas” junta tudo num arquivo .zip</dd>
       <dt>Área do logo do cliente</dt>
-      <dd>Até <code>500 × 140 px</code> na matriz. Centralizado automaticamente no lado esquerdo, de acordo com o tamanho do logo, e na altura do logo Syndex. Logo largo recua para não passar de 60 px antes do divisor</dd>
+      <dd>Até <code>500 × 140 px</code> na matriz. Centralizado automaticamente no lado esquerdo, de acordo com o tamanho do logo, e na altura do logo Syndex. Logo largo recua para não passar de 60 px antes do divisor. Dá para aumentar ou diminuir o logo em cada foto (− e +), sempre dentro do círculo e antes do divisor</dd>
       <dt>Recorte redondo</dt>
       <dd>Os dois logos ficam inteiros dentro do círculo do WhatsApp</dd>
       <dt>Logo do cliente</dt>
@@ -348,8 +355,10 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
   // Lado esquerdo livre: de x = 103 até x = 603 (60 px antes do divisor).
   // CENTER_X = espelho do centro do logo Syndex em relação ao divisor (x = 664).
   var BOX_LEFT = 103, BOX_RIGHT = 603, CENTER_X = 384, CENTER_Y = 586, OUT = 640;
-  var UMA = { w: 500, h: 140 };            // uma empresa
-  var DUAS = { w: 480, h: 104, gap: 40 };  // duas empresas empilhadas
+  // w × h: tamanho automático; maxW × maxH: limite ao aumentar o logo (fica dentro do círculo e antes do divisor)
+  var UMA = { w: 500, h: 140, maxW: 500, maxH: 320 };            // uma empresa
+  var DUAS = { w: 480, h: 104, gap: 40, maxW: 500, maxH: 170 };  // duas empresas empilhadas
+  var ESCALA_MIN = 40, ESCALA_MAX = 250;   // ajuste de tamanho do logo, em %
   var MAX_FOTOS = 30;
 
   var $ = function (id) { return document.getElementById(id); };
@@ -358,7 +367,7 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
   var btnTodas = $('baixar-todas'), btnMais = $('mais-logos'), btnLimpar = $('limpar');
   var dropTitle = $('drop-title'), dropHelp = $('drop-help');
 
-  var matriz = null, itens = [], seq = 0, modoDuas = false;
+  var matriz = null, itens = [], seq = 0, seqTam = 0, modoDuas = false;
   var noClaude = !(window.claude && typeof window.claude.use === 'function');
   var downloadsP = noClaude ? Promise.resolve(null)
     : window.claude.use('downloads').catch(function () { return null; });
@@ -452,10 +461,13 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
     return Math.max(BOX_LEFT + larg / 2, Math.min(CENTER_X, BOX_RIGHT - larg / 2));
   }
 
-  function caber(cv, mw, mh) {
-    var s = Math.min(mw / cv.width, mh / cv.height);
-    var w = Math.max(1, Math.round(cv.width * s)), h = Math.max(1, Math.round(cv.height * s));
-    return resizeHQ(cv, w, h);
+  // Tamanho do logo: o automático (cabe na área) vezes o ajuste da pessoa, sem passar do limite seguro.
+  // "limite" = quanto dá para aumentar este logo (1 = já está no máximo).
+  function medir(cv, area, escala) {
+    var s0 = Math.min(area.w / cv.width, area.h / cv.height);
+    var sMax = Math.min(area.maxW / cv.width, area.maxH / cv.height);
+    var s = Math.min(s0 * escala, sMax);
+    return { w: Math.max(1, Math.round(cv.width * s)), h: Math.max(1, Math.round(cv.height * s)), limite: sMax / s0 };
   }
 
   // Monta a foto 640×640. Uma empresa: um logo à esquerda. Duas: logos empilhados à esquerda.
@@ -464,17 +476,23 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
     if (!logos.length) return Promise.resolve({ blob: null, falha: 0 });
     var preps = [];
     for (var i = 0; i < logos.length; i++) {
-      var pr = prepararLogo(logos[i].img);
-      if (!pr) return Promise.resolve({ blob: null, falha: i });
-      preps.push(pr);
+      if (logos[i].prep === undefined) logos[i].prep = prepararLogo(logos[i].img);
+      if (!logos[i].prep) return Promise.resolve({ blob: null, falha: i });
+      preps.push(logos[i].prep);
     }
     var base = canvas(matriz.naturalWidth, matriz.naturalHeight), bx = base.getContext('2d');
     bx.drawImage(matriz, 0, 0);
     if (!item.duas) {
-      var c1 = caber(preps[0].canvas, UMA.w, UMA.h);
+      var m1 = medir(preps[0].canvas, UMA, logos[0].escala / 100);
+      logos[0].limite = m1.limite;
+      var c1 = resizeHQ(preps[0].canvas, m1.w, m1.h);
       bx.drawImage(c1, Math.round(eixoX(c1.width) - c1.width / 2), CENTER_Y - Math.floor(c1.height / 2));
     } else {
-      var cs = preps.map(function (p) { return caber(p.canvas, DUAS.w, DUAS.h); });
+      var cs = preps.map(function (p, k) {
+        var m = medir(p.canvas, DUAS, logos[k].escala / 100);
+        logos[k].limite = m.limite;
+        return resizeHQ(p.canvas, m.w, m.h);
+      });
       var tot = cs.reduce(function (s, c) { return s + c.height; }, 0) + DUAS.gap * (cs.length - 1);
       var y = CENTER_Y - Math.floor(tot / 2);
       var eixo = eixoX(Math.max.apply(null, cs.map(function (c) { return c.width; })));
@@ -533,9 +551,63 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
   }
 
   // Monta (ou remonta) os controles do card conforme o tipo e quantos logos ele tem
+  // Tamanho do logo: botões − e + (10 em 10%) e controle deslizante (5 em 5%)
+  function maxEscala(logo) {
+    if (!logo.limite) return ESCALA_MAX;
+    return Math.max(100, Math.min(ESCALA_MAX, Math.floor(logo.limite * 100 / 5) * 5));
+  }
+  function controleTamanho(item, logo, rotulo) {
+    var f = document.createElement('div'); f.className = 'field tam';
+    var id = 'tam-' + item.id + '-' + (++seqTam);
+    var lb = document.createElement('label'); lb.htmlFor = id; lb.textContent = rotulo;
+    var linha = document.createElement('div'); linha.className = 'tam-linha';
+    function botao(txt, aria) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'icon-btn tam-btn';
+      b.textContent = txt; b.setAttribute('aria-label', aria); return b;
+    }
+    var menos = botao('−', 'Diminuir o logo'), mais = botao('+', 'Aumentar o logo');
+    var r = document.createElement('input'); r.type = 'range'; r.id = id;
+    r.min = ESCALA_MIN; r.step = 5; r.max = maxEscala(logo); r.value = logo.escala;
+    var out = document.createElement('output'); out.htmlFor = id;
+    function mostrar() {
+      r.value = logo.escala; out.textContent = logo.escala + '%';
+      menos.disabled = logo.escala <= ESCALA_MIN;
+      mais.disabled = logo.escala >= +r.max;
+      mais.title = mais.disabled ? 'Tamanho máximo para caber na foto' : '';
+    }
+    function aplicar(v) {
+      v = Math.max(ESCALA_MIN, Math.min(+r.max, Math.round(v)));
+      if (v === logo.escala) { mostrar(); return; }
+      logo.escala = v; mostrar(); agendar(item);
+    }
+    r.addEventListener('input', function () { aplicar(+r.value); });
+    menos.addEventListener('click', function () { aplicar(logo.escala - 10); });
+    mais.addEventListener('click', function () { aplicar(logo.escala + 10); });
+    // depois de montar a foto, o limite real deste logo fica conhecido
+    logo.atualizarMax = function () {
+      r.max = maxEscala(logo);
+      if (logo.escala > +r.max) logo.escala = +r.max;
+      mostrar();
+    };
+    mostrar();
+    linha.appendChild(menos); linha.appendChild(r); linha.appendChild(mais); linha.appendChild(out);
+    f.appendChild(lb); f.appendChild(linha);
+    return f;
+  }
+  function agendar(item) {
+    clearTimeout(item.tTam);
+    item.tTam = setTimeout(function () { gerar(item, true); }, 60);
+  }
+
   function montarControles(item) {
     var box = item.el.controles; box.innerHTML = '';
-    if (!item.duas) return;
+    if (!item.duas) {
+      box.appendChild(controleTamanho(item, item.logos[0], 'Tamanho do logo'));
+      return;
+    }
+    item.logos.forEach(function (l, k) {
+      box.appendChild(controleTamanho(item, l, k === 0 ? 'Tamanho · logo de cima' : 'Tamanho · logo de baixo'));
+    });
     var linha = document.createElement('div'); linha.className = 'res-extra';
     if (item.logos.length < 2) {
       var bAdd = document.createElement('button'); bAdd.type = 'button'; bAdd.className = 'btn ghost small';
@@ -604,9 +676,9 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
     results.appendChild(art);
   }
 
-  function gerar(item) {
+  function gerar(item, suave) {
     var minha = ++item.versao;
-    item.el.img.classList.add('loading');
+    if (!suave) item.el.img.classList.add('loading');
     return matrizPronta.then(function () { return compor(item); }).then(function (r) {
       if (minha !== item.versao || itens.indexOf(item) < 0) return;
       item.el.img.classList.remove('loading');
@@ -623,6 +695,7 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
       item.url = URL.createObjectURL(r.blob);
       item.el.img.src = item.url;
       item.el.img.alt = 'Prévia redonda: Syndex e ' + (item.nome || 'cliente');
+      item.logos.forEach(function (l) { if (l.atualizarMax) l.atualizarMax(); });
       var incompleta = item.duas && item.logos.length < 2;
       item.blob = incompleta ? null : r.blob;
       item.el.salvar.disabled = incompleta;
@@ -653,7 +726,7 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
   }
 
   function novoLogo(file) {
-    return { src: URL.createObjectURL(file), img: null, nome: nomeDoArquivoOriginal(file.name) };
+    return { src: URL.createObjectURL(file), img: null, nome: nomeDoArquivoOriginal(file.name), escala: 100 };
   }
   function carregarLogos(item) {
     return Promise.all(item.logos.map(function (l) {

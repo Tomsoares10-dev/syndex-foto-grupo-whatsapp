@@ -11,7 +11,7 @@ O fundo e o logo da Syndex são fixos (a matriz). Só o logo da outra empresa mu
 1. Abra o link acima e escolha o tipo de foto: **Uma empresa por foto** ou **Duas empresas no mesmo grupo**.
 2. Envie um ou vários logos: clique para escolher, arraste as imagens ou cole com Ctrl+V (até 30 por vez).
 3. Cada logo vira uma foto. Confira a prévia redonda de cada uma (é como aparece no WhatsApp).
-4. Ajuste o nome do cliente, se precisar.
+4. Ajuste o nome do cliente e, se o logo ficar pequeno ou grande, o tamanho dele com os botões − e + (ou o controle deslizante).
 5. Clique em **Salvar PNG** em cada foto, ou em **Baixar todas** para receber todas num arquivo .zip.
 
 Tudo roda no navegador. O logo enviado não sai do seu computador.
