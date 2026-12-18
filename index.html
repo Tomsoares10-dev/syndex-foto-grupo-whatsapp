@@ -154,6 +154,14 @@ code { font-family: var(--mono); font-size: 13px; }
 .tam-linha input[type="range"] { flex: 1; min-width: 0; margin: 0; height: 28px; accent-color: var(--btn-bg); cursor: pointer; }
 .tam-linha input[type="range"]:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .tam-linha output { font-family: var(--mono); font-size: 12px; color: var(--muted); min-width: 4.5ch; text-align: right; }
+.cores { display: grid; grid-template-columns: repeat(8, minmax(0, 32px)); gap: 6px; padding: 4px; }
+.cores input { position: absolute; opacity: 0; pointer-events: none; }
+.cores label {
+  width: 100%; aspect-ratio: 1; border-radius: 50%; cursor: pointer; box-sizing: border-box;
+  border: 1px solid rgba(20, 37, 77, .25); box-shadow: 0 0 0 2px var(--surface);
+}
+.cores input:checked + label { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--btn-bg); }
+.cores input:focus-visible + label { outline: 2px solid var(--green); outline-offset: 4px; }
 .icon-btn.tam-btn { color: var(--fg); }
 .icon-btn.tam-btn:hover { color: var(--fg); border-color: var(--btn-bg); }
 .icon-btn.tam-btn:disabled { opacity: .4; cursor: default; border-color: var(--line); }
@@ -301,8 +309,10 @@ img { max-width: 100%; }
       <dd>Os dois logos ficam inteiros dentro do círculo do WhatsApp</dd>
       <dt>Logo do cliente</dt>
       <dd>Entra exatamente como no arquivo: mesmas cores e o mesmo fundo. Só a margem vazia em volta é cortada. Para o logo aparecer sem fundo, envie um PNG transparente</dd>
+      <dt>Cor do fundo</dt>
+      <dd>Escolha em cada foto: Azul (padrão), Branco, Cinza, Verde, Areia, Lilás, Azul-marinho ou Grafite. Nos fundos claros o logo Syndex fica igual ao original; no Azul-marinho e no Grafite ele aparece em branco, com o S verde</dd>
       <dt>Fixo, nunca muda</dt>
-      <dd>Fundo, divisor e logo Syndex com “Diga sim para o sucesso.”</dd>
+      <dd>Desenho do fundo, divisor e logo Syndex com “Diga sim para o sucesso.”</dd>
     </dl>
   </div>
   </section>
@@ -359,6 +369,25 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
   var UMA = { w: 500, h: 140, maxW: 500, maxH: 320 };            // uma empresa
   var DUAS = { w: 480, h: 104, gap: 40, maxW: 500, maxH: 170 };  // duas empresas empilhadas
   var ESCALA_MIN = 40, ESCALA_MAX = 250;   // ajuste de tamanho do logo, em %
+  // Cores de fundo. Nos fundos escuros o logo Syndex vem na versão branca (S verde mantido).
+  var FUNDOS = [
+    { id: 'azul',    nome: 'Azul',         url: MATRIZ_URL, escuro: false, cor: ['#9cccfd', '#f4fafd', '#739de5'] },
+    { id: 'branco',  nome: 'Branco',       url: 'matriz/fundos/Matriz_Syndex_branco.png',  escuro: false, cor: ['#efefef', '#fdfdfd', '#e2e2e2'] },
+    { id: 'cinza',   nome: 'Cinza',        url: 'matriz/fundos/Matriz_Syndex_cinza.png',   escuro: false, cor: ['#c7c7c7', '#f9f9f9', '#9c9c9c'] },
+    { id: 'verde',   nome: 'Verde',        url: 'matriz/fundos/Matriz_Syndex_verde.png',   escuro: false, cor: ['#aad2a6', '#f7f9f5', '#6bab74'] },
+    { id: 'areia',   nome: 'Areia',        url: 'matriz/fundos/Matriz_Syndex_areia.png',   escuro: false, cor: ['#d9c4a7', '#fbf8f6', '#af9a71'] },
+    { id: 'lilas',   nome: 'Lilás',        url: 'matriz/fundos/Matriz_Syndex_lilas.png',   escuro: false, cor: ['#d6beef', '#f9f8fd', '#b58dce'] },
+    { id: 'marinho', nome: 'Azul-marinho', url: 'matriz/fundos/Matriz_Syndex_marinho.png', escuro: true,  cor: ['#204791', '#0d1f49', '#2d64c3'] },
+    { id: 'grafite', nome: 'Grafite',      url: 'matriz/fundos/Matriz_Syndex_grafite.png', escuro: true,  cor: ['#383f4d', '#181c22', '#4e586c'] }
+  ];
+  function fundoPorId(id) { return FUNDOS.filter(function (f) { return f.id === id; })[0] || FUNDOS[0]; }
+  var cacheFundos = {};
+  function carregarFundo(id) {
+    var f = fundoPorId(id);
+    if (f.id === 'azul') return matrizPronta;
+    if (!cacheFundos[f.id]) cacheFundos[f.id] = loadImage(f.url).catch(function (e) { delete cacheFundos[f.id]; throw e; });
+    return cacheFundos[f.id];
+  }
   var MAX_FOTOS = 30;
 
   var $ = function (id) { return document.getElementById(id); };
@@ -446,13 +475,14 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
     var cw = maxX - minX + 1, ch = maxY - minY + 1, crop = canvas(cw, ch);
     crop.getContext('2d').drawImage(c, minX, minY, cw, ch, 0, 0, cw, ch);
     // Só avisa (não muda nada): logo branco/muito claro sem fundo some no fundo claro da matriz
-    var claro = false;
+    var claro = false, escuro = false;
     if (temTransparencia) {
       var soma = 0, qt = 0;
       for (i = 0; i < p.length; i += 4) if (p[i + 3] > 128) { soma += (p[i] + p[i + 1] + p[i + 2]) / 3; qt++; }
       claro = qt > 0 && soma / qt > 215;
+      escuro = qt > 0 && soma / qt < 60;
     }
-    return { canvas: crop, claro: claro };
+    return { canvas: crop, claro: claro, escuro: escuro };
   }
 
   // Centraliza automaticamente pelo tamanho do logo: o centro fica no eixo CENTER_X;
@@ -471,7 +501,7 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
   }
 
   // Monta a foto 640×640. Uma empresa: um logo à esquerda. Duas: logos empilhados à esquerda.
-  function compor(item) {
+  function compor(item, mtz) {
     var logos = item.logos.filter(function (l) { return l.img; });
     if (!logos.length) return Promise.resolve({ blob: null, falha: 0 });
     var preps = [];
@@ -480,8 +510,8 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
       if (!logos[i].prep) return Promise.resolve({ blob: null, falha: i });
       preps.push(logos[i].prep);
     }
-    var base = canvas(matriz.naturalWidth, matriz.naturalHeight), bx = base.getContext('2d');
-    bx.drawImage(matriz, 0, 0);
+    var base = canvas(mtz.naturalWidth, mtz.naturalHeight), bx = base.getContext('2d');
+    bx.drawImage(mtz, 0, 0);
     if (!item.duas) {
       var m1 = medir(preps[0].canvas, UMA, logos[0].escala / 100);
       logos[0].limite = m1.limite;
@@ -501,7 +531,7 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
     var final = resizeHQ(base, OUT, OUT);
     return new Promise(function (res) {
       final.toBlob(function (blob) {
-        res({ blob: blob, claro: preps.map(function (p) { return p.claro; }) });
+        res({ blob: blob, claro: preps.map(function (p) { return p.claro; }), escuro: preps.map(function (p) { return p.escuro; }) });
       }, 'image/png');
     });
   }
@@ -649,6 +679,26 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
     inp.addEventListener('input', function () { item.nome = inp.value; item.nomeEditado = true; });
     f1.appendChild(lb); f1.appendChild(inp);
 
+    var fCor = document.createElement('div'); fCor.className = 'field';
+    var lbCor = document.createElement('span'); lbCor.className = 'label'; lbCor.id = 'cor-' + item.id;
+    function textoCor() { lbCor.textContent = 'Cor do fundo · ' + fundoPorId(item.fundo).nome; }
+    textoCor();
+    var cores = document.createElement('div'); cores.className = 'cores';
+    cores.setAttribute('role', 'radiogroup'); cores.setAttribute('aria-labelledby', lbCor.id);
+    FUNDOS.forEach(function (f) {
+      var rid = 'cor-' + item.id + '-' + f.id;
+      var r = document.createElement('input'); r.type = 'radio'; r.name = 'cor-' + item.id; r.id = rid; r.value = f.id;
+      r.checked = f.id === item.fundo; r.setAttribute('aria-label', f.nome);
+      var l = document.createElement('label'); l.htmlFor = rid; l.title = f.nome;
+      l.style.background = 'linear-gradient(135deg, ' + f.cor[0] + ', ' + f.cor[1] + ' 55%, ' + f.cor[2] + ')';
+      r.addEventListener('change', function () {
+        if (!r.checked) return;
+        item.fundo = f.id; textoCor(); gerar(item);
+      });
+      cores.appendChild(r); cores.appendChild(l);
+    });
+    fCor.appendChild(lbCor); fCor.appendChild(cores);
+
     var controles = document.createElement('div'); controles.className = 'res-controles';
 
     var acts = document.createElement('div'); acts.className = 'res-actions';
@@ -670,7 +720,7 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
     var note = document.createElement('p'); note.className = 'res-note'; note.textContent = 'Montando a foto…';
 
     if (tag) art.appendChild(tag);
-    art.appendChild(img); art.appendChild(f1); art.appendChild(controles); art.appendChild(acts); art.appendChild(note);
+    art.appendChild(img); art.appendChild(f1); art.appendChild(fCor); art.appendChild(controles); art.appendChild(acts); art.appendChild(note);
     item.el = { card: art, img: img, nome: inp, controles: controles, salvar: bSalvar, note: note };
     montarControles(item);
     results.appendChild(art);
@@ -679,7 +729,7 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
   function gerar(item, suave) {
     var minha = ++item.versao;
     if (!suave) item.el.img.classList.add('loading');
-    return matrizPronta.then(function () { return compor(item); }).then(function (r) {
+    return carregarFundo(item.fundo).then(function (m) { return compor(item, m); }).then(function (r) {
       if (minha !== item.versao || itens.indexOf(item) < 0) return;
       item.el.img.classList.remove('loading');
       if (!r.blob) {
@@ -703,10 +753,13 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
         item.el.note.className = 'res-note warn';
         item.el.note.textContent = 'Falta o logo da 2ª empresa. Use o botão acima ou envie mais um logo.';
       } else {
-        var algumClaro = (r.claro || []).some(Boolean);
-        item.el.note.className = algumClaro ? 'res-note warn' : 'res-note';
+        var fEsc = fundoPorId(item.fundo).escuro;
+        var some = fEsc ? (r.escuro || []).some(Boolean) : (r.claro || []).some(Boolean);
+        item.el.note.className = some ? 'res-note warn' : 'res-note';
         item.el.note.textContent = (item.duas ? 'Logos iguais aos arquivos' : 'Logo igual ao arquivo') + '. PNG 640 × 640.' +
-          (algumClaro ? ' Atenção: logo branco sem fundo quase some na matriz. Se tiver, envie a versão colorida ou com fundo.' : '');
+          (!some ? '' : fEsc
+            ? ' Atenção: logo escuro sem fundo quase some neste fundo. Escolha um fundo claro ou envie a versão clara do logo.'
+            : ' Atenção: logo branco sem fundo quase some neste fundo. Escolha Azul-marinho ou Grafite, ou envie a versão colorida do logo.');
       }
       atualizarBarra();
     }).catch(function () {
@@ -748,7 +801,7 @@ Entregue o arquivo com o nome Syndex_[NomeDoCliente]_WhatsApp.png.</pre>
     return processar(item);
   }
   function novoItem(files, duas) {
-    var item = { id: ++seq, duas: duas, logos: files.map(novoLogo), nome: '', nomeEditado: false, blob: null, url: null, versao: 0 };
+    var item = { id: ++seq, duas: duas, logos: files.map(novoLogo), fundo: 'azul', nome: '', nomeEditado: false, blob: null, url: null, versao: 0 };
     item.nome = nomePadrao(item);
     itens.push(item);
     criarCard(item);
